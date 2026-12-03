@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>宿舍智能用电安全云端监控大屏</title>
+  <!-- 优先加载国内稳定 HTTPS CDN，加载失败自动切换高分屏原生 Canvas 绘图 -->
+  <script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.0/echarts.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #131c31;
+      --card-elev: #18233c;
+      --border: #22304d;
+      --text: #e6edf7;
+      --muted: #8fa3c4;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      padding-bottom: calc(20px + env(safe-area-inset-bottom));
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    /* 顶部标题与配置栏 */
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+
+    .header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .title-area {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .live-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #64748b;
+      flex-shrink: 0;
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .live-dot.online {
+      background: var(--green);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.8);
+    }
+    .live-dot.demo {
+      background: var(--yellow);
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.8);
+    }
+    .live-dot.error {
+      background: var(--red);
+    }
+
+    .title-area h1 {
+      font-size: 19px;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .title-area p {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+      line-height: 1.4;
+    }
+
+    .toggle-cfg-btn {
+      display: none;
+      background: var(--card-elev);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      font-size: 13px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+
+    .config-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(34, 48, 77, 0.65);
+    }
+
+    .config-bar input,
+    .config-bar select {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .config-bar input:focus,
+    .config-bar select:focus {
+      border-color: var(--blue);
+    }
+
+    #uidInput { flex: 1 1 240px; min-width: 200px; }
+    #topicInput { width: 125px; }
+    #typeSelect { width: 135px; }
+
+    .cfg-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-primary { background: var(--blue); color: #061322; }
+    .btn-demo { background: #334155; color: var(--text); }
+    .btn-share { background: #1e293b; color: #cbd5e1; border: 1px solid var(--border); }
+    .btn-on { background: var(--green); color: #042117; }
+    .btn-off { background: var(--red); color: #fff; }
+    .btn-mute { background: var(--yellow); color: #2b1800; }
+
+    /* 状态横幅与远程控制区 */
+    .status-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--green);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 14px;
+      transition: border-color 0.3s, background 0.3s;
+    }
+    .status-banner.warn { border-left-color: var(--yellow); }
+    .status-banner.trip { border-left-color: var(--red); background: #261421; }
+
+    .status-info {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 18px;
+      font-size: 14px;
+      flex: 1 1 360px;
+    }
+
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .status-item .lbl { color: var(--muted); font-size: 13px; }
+
+    .badge {
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(16, 185, 129, 0.18);
+      color: var(--green);
+      white-space: nowrap;
+    }
+    .badge.warn { background: rgba(245, 158, 11, 0.2); color: var(--yellow); }
+    .badge.trip { background: rgba(239, 68, 68, 0.22); color: var(--red); }
+
+    .ctrl-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ctrl-group button {
+      min-height: 40px;
+    }
+
+    /* 实时核心指标卡片 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .kpi-card.highlight {
+      border-color: rgba(56, 189, 248, 0.4);
+      background: linear-gradient(145deg, #131c31 0%, #152544 100%);
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-value { font-size: 26px; font-weight: 700; margin-top: 6px; color: var(--blue); line-height: 1.15; }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+    /* 图表区域 */
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr 2fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      min-width: 0;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .card-title span { font-size: 12px; color: var(--muted); font-weight: 400; }
+
+    .chart-box { width: 100%; height: 290px; position: relative; }
+    .chart-box-sm { width: 100%; height: 230px; position: relative; }
+    canvas.fallback-canvas { width: 100%; height: 100%; display: block; }
+
+    /* 折叠式诊断日志 */
+    details.diag-box {
+      margin-top: 14px;
+      background: #0f172a;
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.diag-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: #cbd5e1;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    details.diag-box summary::-webkit-details-marker { display: none; }
+    .diag-content {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(34, 48, 77, 0.5);
+      line-height: 1.7;
+      word-break: break-all;
+    }
+    .diag-content strong { color: #cbd5e1; }
+
+    /* 轻量 Toast 提示 */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(24px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--blue);
+      color: var(--text);
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s, transform 0.25s;
+      z-index: 999;
+      max-width: 90vw;
+      text-align: center;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* 平板适配 (<= 1024px) */
+    @media (max-width: 1024px) {
+      .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+      .chart-grid { grid-template-columns: 1fr; }
+    }
+
+    /* 手机端深度适配 (<= 640px) */
+    @media (max-width: 640px) {
+      body { padding: 10px; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+      header { padding: 12px 14px; margin-bottom: 10px; }
+      .title-area h1 { font-size: 16px; white-space: normal; }
+      .toggle-cfg-btn { display: inline-flex; align-items: center; gap: 4px; }
+
+      .config-bar.collapsed { display: none; }
+      .config-bar input,
+      .config-bar select {
+        font-size: 16px; /* 防止 iOS 聚焦输入框时页面自动缩放 */
+        padding: 10px 12px;
+      }
+      #uidInput { width: 100%; flex: 1 1 100%; min-width: 0; }
+      #topicInput, #typeSelect { flex: 1 1 45%; width: auto; }
+      .cfg-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .cfg-actions .btn-share { grid-column: span 2; }
+      .cfg-actions button { min-height: 42px; font-size: 14px; }
+
+      .status-banner { padding: 12px 14px; gap: 12px; margin-bottom: 10px; }
+      .status-info {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 10px;
+        font-size: 13px;
+        width: 100%;
+      }
+      .status-head-row {
+        grid-column: span 2;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .status-reason-row { grid-column: span 2; }
+
+      .ctrl-group {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .ctrl-group .btn-on { grid-column: span 2; }
+      .ctrl-group button { min-height: 44px; font-size: 14px; }
+
+      /* 手机端 KPI：功率占满首行，下方 4 项两两对称 */
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .kpi-card { padding: 12px; }
+      .kpi-card.highlight { grid-column: span 2; flex-direction: row; align-items: center; }
+      .kpi-card.highlight .kpi-value { font-size: 30px; margin-top: 0; }
+      .kpi-value { font-size: 22px; }
+
+      .chart-grid { gap: 10px; margin-bottom: 10px; }
+      .card { padding: 12px; }
+      .card-title { font-size: 14px; }
+      .chart-box { height: 240px; }
+      .chart-box-sm { height: 210px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-top">
+        <div class="title-area">
+          <div class="title-row">
+            <span class="live-dot" id="liveDot"></span>
+            <h1>宿舍智能用电安全云端监控大屏</h1>
+          </div>
+          <p id="connStatus">等待连接巴法云（填写私钥后点击“连接监控”）</p>
+        </div>
+        <button class="toggle-cfg-btn" id="toggleCfgBtn" onclick="toggleConfigPanel()">⚙ 配置</button>
+      </div>
+
+      <div class="config-bar" id="configBar">
+        <input id="uidInput" type="password" autocomplete="off" placeholder="粘贴 32 位巴法云私钥 (UID)" />
+        <input id="topicInput" type="text" value="monitor004" title="传感器数据主题" placeholder="数据主题" />
+        <select id="typeSelect" title="巴法云协议类型">
+          <option value="1" selected>MQTT (type=1)</option>
+          <option value="3">TCP (type=3)</option>
+        </select>
+        <div class="cfg-actions">
+          <button class="btn-primary" onclick="startLive()">连接监控</button>
+          <button class="btn-demo" id="demoBtn" onclick="toggleDemo()">模拟演示</button>
+          <button class="btn-share" onclick="copyShareLink()">复制手机免输链接</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="status-banner" id="statusBanner">
+      <div class="status-info">
+        <div class="status-head-row">
+          <span class="badge" id="sysBadge">等待数据</span>
+          <span style="color:var(--muted);font-size:12px;">刷新：<span id="updateTime">--:--:--</span></span>
+        </div>
+        <div class="status-item status-reason-row">
+          <span class="lbl">断电/告警原因：</span><strong id="reasonText">无异常</strong>
+        </div>
+        <div class="status-item">
+          <span class="lbl">继电器：</span><strong id="relayText">--</strong>
+        </div>
+        <div class="status-item">
+          <span class="lbl">蜂鸣器：</span><strong id="buzzText">--</strong>
+        </div>
+      </div>
+      <div class="ctrl-group">
+        <button class="btn-on" onclick="sendControl('on')">一键解锁 / 闭合供电</button>
+        <button class="btn-off" onclick="sendControl('off')">远程断电</button>
+        <button class="btn-mute" onclick="sendControl('mute')">蜂鸣器静音</button>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <div class="kpi-card highlight">
+        <div>
+          <div class="kpi-label">实时有功功率 (P)</div>
+          <div class="kpi-sub">预警 600W / 过载 800W</div>
+        </div>
+        <div class="kpi-value" id="kpiPower">0.0 W</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">功率因数 (PF)</div>
+        <div class="kpi-value" id="kpiPF">0.00</div>
+        <div class="kpi-sub">阻性门槛 ≥ 0.96</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">插座温度 (T)</div>
+        <div class="kpi-value" id="kpiTemp">0.0 °C</div>
+        <div class="kpi-sub">预警 40°C / 防火 50°C</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">实时电压 (U)</div>
+        <div class="kpi-value" id="kpiVolt">0.0 V</div>
+        <div class="kpi-sub">单相市电监测</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">实时电流 (I)</div>
+        <div class="kpi-value" id="kpiCurr">0.00 A</div>
+        <div class="kpi-sub">开口互感器采集</div>
+      </div>
+    </section>
+
+    <section class="chart-grid">
+      <div class="card">
+        <div class="card-title">实时负载功率仪表盘 <span id="renderModeTag">量程 0~1500W</span></div>
+        <div id="gaugeChart" class="chart-box"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">功率 &amp; 温度实时历史曲线 <span>云端最近 30 条记录</span></div>
+        <div id="powerTempChart" class="chart-box"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">功率因数 (PF) 与电流 (A) 特征变化趋势 <span>辅助观测违规纯阻性电器特征</span></div>
+      <div id="pfCurrentChart" class="chart-box-sm"></div>
+    </section>
+
+    <details class="diag-box" id="diagDetails">
+      <summary>
+        <span>通信诊断与原始报文（点击展开/收起）</span>
+        <span id="diagBrief" style="font-weight:400;color:var(--muted);">待连接</span>
+      </summary>
+      <div class="diag-content">
+        <div><strong>实时诊断信息：</strong><span id="diagText">尚未发起请求，请填写私钥后点击“连接监控”。</span></div>
+        <div><strong>云端最新原始报文：</strong><span id="rawMsgText">--</span></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const TOPIC_SOCKET = "socket001";
+    const REFRESH_MS   = 2500;
+
+    const STATE_MAP  = { 0: "正常供电", 1: "安全预警", 2: "熔断自锁 / 断电" };
+    const REASON_MAP = {
+      0: "无异常",
+      1: "功率过载（反时限脱扣）",
+      2: "识别到纯阻性违规电器（PF 异常）",
+      3: "混合负载下检出新增违规阻性电器",
+      4: "插座温度过高（防火保护）",
+      5: "手动 / 远程主动断电"
+    };
+    const BUZZ_MAP = { 0: "待机静音", 1: "报警鸣响中!", 2: "已手动消音", 3: "手动报警测试" };
+
+    let useEcharts = false;
+    let gaugeChart = null, powerTempChart = null, pfCurrentChart = null;
+    let pollTimer = null, demoTimer = null, toastTimer = null;
+    let demoHistory = [], demoTick = 0;
+    let lastRecords = [];
+
+    function isMobile() {
+      return window.innerWidth <= 640;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function setDotState(cls) {
+      const dot = document.getElementById("liveDot");
+      dot.className = "live-dot" + (cls ? " " + cls : "");
+    }
+
+    function toggleConfigPanel(forceCollapse) {
+      const bar = document.getElementById("configBar");
+      const btn = document.getElementById("toggleCfgBtn");
+      if (typeof forceCollapse === "boolean") {
+        bar.classList.toggle("collapsed", forceCollapse);
+      } else {
+        bar.classList.toggle("collapsed");
+      }
+      btn.textContent = bar.classList.contains("collapsed") ? "⚙ 配置" : "收起";
+    }
+
+    function setDiag(text, raw, brief) {
+      document.getElementById("diagText").textContent = text;
+      if (raw !== undefined) document.getElementById("rawMsgText").textContent = raw;
+      if (brief !== undefined) document.getElementById("diagBrief").textContent = brief;
+    }
+
+    function getResponsiveChartOptions() {
+      const mobile = isMobile();
+      return {
+        gauge: {
+          series: [{
+            type: "gauge", min: 0, max: 1500, splitNumber: 5,
+            radius: mobile ? "92%" : "88%",
+            axisLine: { lineStyle: { width: mobile ? 13 : 16, color: [[0.4, "#10b981"], [0.533, "#f59e0b"], [1, "#ef4444"]] } },
+            pointer: { itemStyle: { color: "#e6edf7" } },
+            axisLabel: { color: "#8fa3c4", distance: mobile ? 16 : 22, fontSize: mobile ? 10 : 11 },
+            detail: { valueAnimation: true, formatter: "{value} W", color: "#38bdf8", fontSize: mobile ? 20 : 22, offsetCenter: [0, "70%"] },
+            data: [{ value: lastRecords.length ? Number(lastRecords[lastRecords.length - 1].p.toFixed(1)) : 0 }]
+          }]
+        },
+        powerTemp: {
+          tooltip: { trigger: "axis", confine: true },
+          legend: { data: ["实时功率(W)", "环境温度(°C)"], textStyle: { color: "#cbd5e1", fontSize: mobile ? 11 : 12 } },
+          grid: { left: mobile ? 40 : 48, right: mobile ? 36 : 48, top: 36, bottom: 26 },
+          xAxis: { type: "category", data: [], axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 } },
+          yAxis: [
+            { type: "value", name: "W", nameTextStyle: { color: "#8fa3c4", fontSize: 11 }, axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 }, splitLine: { lineStyle: { color: "#1e293b" } } },
+            { type: "value", name: "°C", min: 0, max: 70, nameTextStyle: { color: "#8fa3c4", fontSize: 11 }, axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 }, splitLine: { show: false } }
+          ],
+          series: [
+            {
+              name: "实时功率(W)", type: "line", smooth: true, showSymbol: !mobile, yAxisIndex: 0, data: [],
+              lineStyle: { width: 2.5, color: "#38bdf8" }, areaStyle: { color: "rgba(56,189,248,0.16)" },
+              markLine: {
+                silent: true, symbol: "none",
+                data: [
+                  { yAxis: 600, lineStyle: { color: "#f59e0b", type: "dashed" }, label: { formatter: "600W", color: "#f59e0b", position: "insideEndTop" } },
+                  { yAxis: 800, lineStyle: { color: "#ef4444", type: "dashed" }, label: { formatter: "800W", color: "#ef4444", position: "insideEndTop" } }
+                ]
+              }
+            },
+            { name: "环境温度(°C)", type: "line", smooth: true, showSymbol: !mobile, yAxisIndex: 1, data: [], lineStyle: { width: 2, color: "#fb923c" } }
+          ]
+        },
+        pfCurrent: {
+          tooltip: { trigger: "axis", confine: true },
+          legend: { data: ["功率因数(PF)", "电流(A)"], textStyle: { color: "#cbd5e1", fontSize: mobile ? 11 : 12 } },
+          grid: { left: mobile ? 38 : 48, right: mobile ? 36 : 48, top: 34, bottom: 26 },
+          xAxis: { type: "category", data: [], axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 } },
+          yAxis: [
+            { type: "value", name: "PF", min: 0, max: 1.05, nameTextStyle: { color: "#8fa3c4", fontSize: 11 }, axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 }, splitLine: { lineStyle: { color: "#1e293b" } } },
+            { type: "value", name: "A", nameTextStyle: { color: "#8fa3c4", fontSize: 11 }, axisLabel: { color: "#8fa3c4", fontSize: mobile ? 10 : 11 }, splitLine: { show: false } }
+          ],
+          series: [
+            {
+              name: "功率因数(PF)", type: "line", smooth: true, showSymbol: !mobile, yAxisIndex: 0, data: [],
+              lineStyle: { width: 2.5, color: "#a78bfa" },
+              markLine: { silent: true, symbol: "none", data: [{ yAxis: 0.96, lineStyle: { color: "#ef4444", type: "dashed" }, label: { formatter: "0.96", color: "#ef4444", position: "insideEndTop" } }] }
+            },
+            { name: "电流(A)", type: "line", smooth: true, showSymbol: !mobile, yAxisIndex: 1, data: [], lineStyle: { width: 2, color: "#34d399" } }
+          ]
+        }
+      };
+    }
+
+    function initCharts() {
+      if (typeof window.echarts !== "undefined") {
+        try {
+          useEcharts = true;
+          gaugeChart     = echarts.init(document.getElementById("gaugeChart"));
+          powerTempChart = echarts.init(document.getElementById("powerTempChart"));
+          pfCurrentChart = echarts.init(document.getElementById("pfCurrentChart"));
+          document.getElementById("renderModeTag").textContent = "0~1500W (ECharts)";
+
+          const opts = getResponsiveChartOptions();
+          gaugeChart.setOption(opts.gauge);
+          powerTempChart.setOption(opts.powerTemp);
+          pfCurrentChart.setOption(opts.pfCurrent);
+        } catch (e) {
+          useEcharts = false;
+        }
+      }
+
+      if (!useEcharts) {
+        document.getElementById("renderModeTag").textContent = "0~1500W (原生高分绘图)";
+        ["gaugeChart", "powerTempChart", "pfCurrentChart"].forEach(id => {
+          const box = document.getElementById(id);
+          box.innerHTML = `<canvas class="fallback-canvas" id="${id}_cv"></canvas>`;
+        });
+      }
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (useEcharts) {
+            const opts = getResponsiveChartOptions();
+            gaugeChart.setOption(opts.gauge);
+            powerTempChart.setOption(opts.powerTemp);
+            pfCurrentChart.setOption(opts.pfCurrent);
+            gaugeChart.resize();
+            powerTempChart.resize();
+            pfCurrentChart.resize();
+            if (lastRecords.length) renderRecords(lastRecords);
+          } else if (lastRecords.length) {
+            drawFallbackCharts(lastRecords);
+          }
+        }, 120);
+      });
+    }
+
+    /* 高分屏 Retina 适配的离线 Canvas 兜底绘图 */
+    function setupHiDPICanvas(cvId) {
+      const cv = document.getElementById(cvId);
+      if (!cv) return null;
+      const dpr = window.devicePixelRatio || 1;
+      const w = cv.clientWidth || 320;
+      const h = cv.clientHeight || 220;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      const ctx = cv.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w, h };
+    }
+
+    function drawFallbackGauge(power) {
+      const info = setupHiDPICanvas("gaugeChart_cv");
+      if (!info) return;
+      const { ctx, w, h } = info;
+      const cx = w / 2, cy = h * 0.62, r = Math.min(cx, cy) * 0.78;
+      ctx.clearRect(0, 0, w, h);
+
+      const startA = Math.PI * 0.75, endA = Math.PI * 2.25;
+      const drawArc = (a1, a2, color) => {
+        ctx.beginPath(); ctx.arc(cx, cy, r, a1, a2);
+        ctx.strokeStyle = color; ctx.lineWidth = isMobile() ? 13 : 16; ctx.stroke();
+      };
+      drawArc(startA, startA + (endA - startA) * 0.4, "#10b981");
+      drawArc(startA + (endA - startA) * 0.4, startA + (endA - startA) * 0.533, "#f59e0b");
+      drawArc(startA + (endA - startA) * 0.533, endA, "#ef4444");
+
+      const ratio = Math.max(0, Math.min(1, power / 1500));
+      const ang = startA + (endA - startA) * ratio;
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang) * (r - 20), cy + Math.sin(ang) * (r - 20));
+      ctx.strokeStyle = "#e6edf7"; ctx.lineWidth = 3.5; ctx.stroke();
+
+      ctx.fillStyle = "#38bdf8"; ctx.font = "bold 22px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`${power.toFixed(1)} W`, cx, cy + 44);
+    }
+
+    function drawFallbackLine(cvId, times, s1, c1, label1, s2, c2, label2, max1Fix) {
+      const info = setupHiDPICanvas(cvId);
+      if (!info) return;
+      const { ctx, w: cw, h: ch } = info;
+      ctx.clearRect(0, 0, cw, ch);
+      const padL = 38, padR = 38, padT = 28, padB = 26;
+      const w = cw - padL - padR, h = ch - padT - padB;
+
+      ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (h / 4) * i;
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + w, y); ctx.stroke();
+      }
+      ctx.font = "11px sans-serif";
+      ctx.fillStyle = c1; ctx.fillText(`● ${label1}`, padL, 16);
+      ctx.fillStyle = c2; ctx.fillText(`● ${label2}`, padL + 108, 16);
+
+      const max1 = max1Fix || Math.max(100, ...s1) * 1.15;
+      const max2 = Math.max(10, ...s2) * 1.2;
+
+      const plot = (arr, maxV, color) => {
+        if (!arr.length) return;
+        ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2.2;
+        arr.forEach((v, idx) => {
+          const x = padL + (arr.length === 1 ? w / 2 : (w * idx) / (arr.length - 1));
+          const y = padT + h - (Math.max(0, v) / maxV) * h;
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+      plot(s1, max1, c1);
+      plot(s2, max2, c2);
+
+      ctx.fillStyle = "#8fa3c4"; ctx.font = "10px sans-serif";
+      ctx.fillText(max1.toFixed(0), 2, padT + 4); ctx.fillText("0", 14, padT + h);
+      ctx.fillText(max2.toFixed(1), padL + w + 4, padT + 4);
+      if (times.length) {
+        ctx.fillText(times[0], padL, ch - 8);
+        ctx.fillText(times[times.length - 1], Math.max(padL + 60, padL + w - 48), ch - 8);
+      }
+    }
+
+    function drawFallbackCharts(records) {
+      const times = records.map(r => r.time);
+      drawFallbackGauge(records[records.length - 1].p);
+      drawFallbackLine("powerTempChart_cv", times,
+        records.map(r => r.p), "#38bdf8", "功率(W)",
+        records.map(r => r.t), "#fb923c", "温度(°C)", null);
+      drawFallbackLine("pfCurrentChart_cv", times,
+        records.map(r => r.pf), "#a78bfa", "PF",
+        records.map(r => r.i), "#34d399", "电流(A)", 1.05);
+    }
+
+    function parseBemfaMsg(rawMsg, timeStr) {
+      if (typeof rawMsg !== "string") return null;
+      const msg = rawMsg.trim();
+      const tShort = (timeStr || "").slice(11, 19) || new Date().toTimeString().slice(0, 8);
+
+      if (msg.startsWith("#")) {
+        const parts = msg.split("#").filter(s => s !== "");
+        if (parts.length >= 5) {
+          const p = parseFloat(parts[0]), t = parseFloat(parts[1]), u = parseFloat(parts[2]);
+          const i = parseFloat(parts[3]), pf = parseFloat(parts[4]);
+          if (!isNaN(p) && !isNaN(t)) {
+            return {
+              fmt: "hash", time: tShort, p, t, u: u || 0, i: i || 0, pf: pf || 0,
+              st: parseInt(parts[5], 10) || 0,
+              reason: parseInt(parts[6], 10) || 0,
+              relay: parts[7] !== undefined ? parseInt(parts[7], 10) : 1,
+              buzz: parseInt(parts[8], 10) || 0
+            };
+          }
+        }
+      }
+
+      const mP = msg.match(/P[:：]\s*([\d.]+)\s*W/i) || msg.match(/功率[:：]\s*([\d.]+)\s*W/i);
+      if (mP) {
+        const mU  = msg.match(/[UV电压]+[:：]\s*([\d.]+)\s*V/i);
+        const mI  = msg.match(/[I电流]+[:：]\s*([\d.]+)\s*A/i);
+        const mPF = msg.match(/PF[:：]\s*([\d.]+)/i);
+        const mT  = msg.match(/[T温度]+[:：]\s*([\d.]+)/i);
+        const st  = msg.includes("断电") || msg.includes("熔断") ? 2 : (msg.includes("预警") ? 1 : 0);
+        const relay = msg.includes("断开") ? 0 : 1;
+        return {
+          fmt: "legacy", time: tShort,
+          p: parseFloat(mP[1]) || 0,
+          u: mU ? parseFloat(mU[1]) : 0,
+          i: mI ? parseFloat(mI[1]) : 0,
+          pf: mPF ? parseFloat(mPF[1]) : 0,
+          t: mT ? parseFloat(mT[1]) : 0,
+          st, reason: 0, relay, buzz: 0
+        };
+      }
+      return null;
+    }
+
+    function renderRecords(records) {
+      if (!records.length) return;
+      lastRecords = records;
+      const latest = records[records.length - 1];
+
+      document.getElementById("kpiPower").textContent = `${latest.p.toFixed(1)} W`;
+      document.getElementById("kpiPF").textContent    = latest.pf.toFixed(2);
+      document.getElementById("kpiVolt").textContent  = `${latest.u.toFixed(1)} V`;
+      document.getElementById("kpiCurr").textContent  = `${latest.i.toFixed(2)} A`;
+      document.getElementById("kpiTemp").textContent  = `${latest.t.toFixed(1)} °C`;
+      document.getElementById("updateTime").textContent = latest.time;
+
+      const banner = document.getElementById("statusBanner");
+      const badge  = document.getElementById("sysBadge");
+      banner.className = "status-banner" + (latest.st === 1 ? " warn" : latest.st === 2 ? " trip" : "");
+      badge.className  = "badge" + (latest.st === 1 ? " warn" : latest.st === 2 ? " trip" : "");
+      badge.textContent = STATE_MAP[latest.st] || "未知";
+
+      document.getElementById("reasonText").textContent = REASON_MAP[latest.reason] || "无异常";
+      const relayEl = document.getElementById("relayText");
+      relayEl.textContent = latest.relay ? "闭合供电 (ON)" : "断开断电 (OFF)";
+      relayEl.style.color = latest.relay ? "#10b981" : "#ef4444";
+
+      const buzzEl = document.getElementById("buzzText");
+      buzzEl.textContent = BUZZ_MAP[latest.buzz] || "待机";
+      buzzEl.style.color = (latest.buzz === 1 || latest.buzz === 3) ? "#ef4444" : "#e6edf7";
+
+      if (useEcharts && gaugeChart) {
+        const times = records.map(r => r.time);
+        gaugeChart.setOption({ series: [{ data: [{ value: Number(latest.p.toFixed(1)) }] }] });
+        powerTempChart.setOption({
+          xAxis: { data: times },
+          series: [{ data: records.map(r => r.p) }, { data: records.map(r => r.t) }]
+        });
+        pfCurrentChart.setOption({
+          xAxis: { data: times },
+          series: [{ data: records.map(r => r.pf) }, { data: records.map(r => r.i) }]
+        });
+      } else {
+        drawFallbackCharts(records);
+      }
+    }
+
+    async function fetchLiveData() {
+      const uid   = document.getElementById("uidInput").value.trim();
+      const topic = document.getElementById("topicInput").value.trim() || "monitor004";
+      const type  = document.getElementById("typeSelect").value;
+      if (!uid) return;
+
+      const url = `https://apis.bemfa.com/va/getmsg?uid=${encodeURIComponent(uid)}&topic=${encodeURIComponent(topic)}&type=${type}&num=30&_t=${Date.now()}`;
+      try {
+        const res = await fetch(url);
+        const json = await res.json();
+
+        if (json.code !== 0) {
+          setDotState("error");
+          document.getElementById("connStatus").textContent = `巴法云返回错误 (code=${json.code})`;
+          setDiag(`API 报错：${json.message || "私钥错误或主题未创建"}。请核对主题 "${topic}"。`, JSON.stringify(json), "鉴权/主题错误");
+          return;
+        }
+        if (!Array.isArray(json.data) || json.data.length === 0) {
+          setDotState("error");
+          document.getElementById("connStatus").textContent = `已连接，但主题 "${topic}" 暂无数据`;
+          setDiag(`API 返回成功但 data 为空：请确认 ESP32 已上线并向 "${topic}" 上报数据。`, "[]", "暂无记录");
+          return;
+        }
+
+        const latestRaw = `${json.data[0].time || ""} | ${json.data[0].msg}`;
+        const parsed = json.data
+          .map(item => parseBemfaMsg(item.msg, item.time))
+          .filter(Boolean)
+          .reverse();
+
+        if (!parsed.length) {
+          setDotState("error");
+          document.getElementById("connStatus").textContent = "收到消息但格式无法识别";
+          setDiag(`拉取到 ${json.data.length} 条记录，但不符合 #数字# 格式。`, latestRaw, "格式不匹配");
+          return;
+        }
+
+        setDotState("online");
+        document.getElementById("connStatus").textContent =
+          `在线监控中 · ${topic} · ${parsed.length} 条记录`;
+        setDiag(
+          `API 正常，已解析 ${parsed.length} 条数据，渲染引擎：${useEcharts ? "ECharts" : "原生高分 Canvas"}。`,
+          latestRaw,
+          "通信正常"
+        );
+        renderRecords(parsed);
+      } catch (err) {
+        setDotState("error");
+        document.getElementById("connStatus").textContent = "拉取数据失败（请检查网络连接）";
+        setDiag(`请求异常：${err.message}`, "--", "网络异常");
+      }
+    }
+
+    function startLive(silent) {
+      stopDemo();
+      const uid   = document.getElementById("uidInput").value.trim();
+      const topic = document.getElementById("topicInput").value.trim() || "monitor004";
+      const type  = document.getElementById("typeSelect").value;
+      if (!uid) {
+        showToast("请先粘贴你的 32 位巴法云私钥");
+        toggleConfigPanel(false);
+        return;
+      }
+      localStorage.setItem("bemfa_uid", uid);
+      localStorage.setItem("bemfa_topic", topic);
+      localStorage.setItem("bemfa_type", type);
+      if (isMobile()) toggleConfigPanel(true); // 手机端连接后自动收起配置栏
+      if (!silent) showToast("正在连接巴法云实时监控...");
+      if (pollTimer) clearInterval(pollTimer);
+      fetchLiveData();
+      pollTimer = setInterval(fetchLiveData, REFRESH_MS);
+    }
+
+    async function sendControl(cmd) {
+      if (demoTimer) {
+        showToast(`模拟演示：已触发指令 [${cmd}]`);
+        return;
+      }
+      const uid = document.getElementById("uidInput").value.trim();
+      if (!uid) {
+        showToast("请先填写巴法云私钥后再操作");
+        toggleConfigPanel(false);
+        return;
+      }
+      const labelMap = { on: "一键解锁/闭合供电", off: "远程断电", mute: "蜂鸣器静音切换" };
+      try {
+        const res = await fetch("https://apis.bemfa.com/va/postJsonMsg", {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+          body: JSON.stringify({ uid, topic: TOPIC_SOCKET, type: 1, msg: cmd })
+        });
+        const json = await res.json();
+        if (json.code === 0) {
+          showToast(`指令已下发：${labelMap[cmd] || cmd}`);
+          setTimeout(fetchLiveData, 900);
+        } else {
+          showToast("下发失败：" + (json.message || json.code));
+        }
+      } catch (err) {
+        showToast("网络请求失败：" + err.message);
+      }
+    }
+
+    /* 生成带私钥参数的手机免输快捷链接（发到微信点击即可自动缓存并登录） */
+    function copyShareLink() {
+      const uid   = document.getElementById("uidInput").value.trim();
+      const topic = document.getElementById("topicInput").value.trim() || "monitor004";
+      const type  = document.getElementById("typeSelect").value;
+      if (!uid) {
+        showToast("请先输入 32 位巴法云私钥再生成链接");
+        return;
+      }
+      const baseUrl = window.location.origin + window.location.pathname;
+      const shareUrl = `${baseUrl}?uid=${encodeURIComponent(uid)}&topic=${encodeURIComponent(topic)}&type=${encodeURIComponent(type)}`;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl)
+          .then(() => showToast("已复制手机快捷链接！发到微信点开即可自动连接"))
+          .catch(() => fallbackCopy(shareUrl));
+      } else {
+        fallbackCopy(shareUrl);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("已复制手机快捷链接！请仅私发给本人或组员");
+      } catch (e) {
+        prompt("请手动复制以下快捷链接：", text);
+      }
+      document.body.removeChild(ta);
+    }
+
+    function stopDemo() {
+      if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+      document.getElementById("demoBtn").textContent = "模拟演示";
+    }
+
+    function toggleDemo() {
+      if (demoTimer) {
+        stopDemo();
+        setDotState("");
+        document.getElementById("connStatus").textContent = "已停止模拟演示";
+        return;
+      }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      demoHistory = []; demoTick = 0;
+      document.getElementById("demoBtn").textContent = "停止演示";
+      setDotState("demo");
+      document.getElementById("connStatus").textContent = "模拟演示模式运行中（正常 → 违规吹风机 → 断电锁定）";
+      setDiag("模拟数据生成中。", "#920.5#28.1#221.0#4.16#0.99#1#0#1#1#", "模拟模式");
+      if (isMobile()) toggleConfigPanel(true);
+
+      const step = () => {
+        demoTick++;
+        const nowStr = new Date().toTimeString().slice(0, 8);
+        let rec;
+        if (demoTick <= 5) {
+          rec = { fmt: "hash", time: nowStr, p: 68 + Math.random() * 8, t: 25.4 + demoTick * 0.1, u: 222.5, i: 0.38, pf: 0.81, st: 0, reason: 0, relay: 1, buzz: 0 };
+        } else if (demoTick <= 8) {
+          rec = { fmt: "hash", time: nowStr, p: 920 + Math.random() * 15, t: 27.8 + (demoTick - 5) * 0.6, u: 220.8, i: 4.18, pf: 0.99, st: 1, reason: 0, relay: 1, buzz: 1 };
+        } else {
+          rec = { fmt: "hash", time: nowStr, p: 0, t: 28.5, u: 223.1, i: 0, pf: 0, st: 2, reason: 2, relay: 0, buzz: 1 };
+          if (demoTick >= 12) demoTick = 0;
+        }
+        demoHistory.push(rec);
+        if (demoHistory.length > 25) demoHistory.shift();
+        renderRecords(demoHistory);
+      };
+      step();
+      demoTimer = setInterval(step, 1500);
+    }
+
+    window.addEventListener("load", () => {
+      initCharts();
+
+      // 优先读取 URL 快捷参数（用于手机免输入登录），读取后自动清除地址栏中的私钥
+      const params = new URLSearchParams(window.location.search);
+      const urlUid   = params.get("uid");
+      const urlTopic = params.get("topic");
+      const urlType  = params.get("type");
+
+      if (urlUid) {
+        localStorage.setItem("bemfa_uid", urlUid.trim());
+        if (urlTopic) localStorage.setItem("bemfa_topic", urlTopic.trim());
+        if (urlType)  localStorage.setItem("bemfa_type", urlType.trim());
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+      }
+
+      const savedUid   = localStorage.getItem("bemfa_uid") || "";
+      const savedTopic = localStorage.getItem("bemfa_topic") || "monitor004";
+      const savedType  = localStorage.getItem("bemfa_type") || "1";
+
+      document.getElementById("topicInput").value = savedTopic;
+      document.getElementById("typeSelect").value = savedType;
+
+      if (savedUid) {
+        document.getElementById("uidInput").value = savedUid;
+        startLive(true);
+      }
+    });
+  </script>
+</body>
+</html>
